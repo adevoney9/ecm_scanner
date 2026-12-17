@@ -1,0 +1,349 @@
+import type { AnalysisResult } from "./analysis-schema";
+import type { ReportOptions } from "./report-options";
+import type { LetterNarrative, ReportNarrative } from "./report-schema";
+
+// ---------- Pipeline ----------
+
+export type StageId =
+  | "sourced"
+  | "screening"
+  | "qualified"
+  | "outreach"
+  | "discussions"
+  | "mandate"
+  | "shelf"
+  | "live"
+  | "passed"
+  | "stale";
+
+export type Priority = "low" | "medium" | "high";
+
+export interface ActivityEntry {
+  id: string;
+  at: string; // ISO timestamp
+  kind: "created" | "stage" | "note" | "analysis" | "update";
+  text: string;
+}
+
+export interface MarketSnapshot {
+  price: number | null;
+  changePercent: number | null;
+  marketCap: number | null;
+  currency: string | null;
+  exchange: string | null;
+  updatedAt: string;
+}
+
+export interface Prospect {
+  id: string;
+  ticker: string;
+  name: string;
+  cik: string | null; // 10-digit, zero padded
+  stage: StageId;
+  priority: Priority;
+  targetRaiseUsd: number | null;
+  tags: string[];
+  notes: string;
+  snapshot: MarketSnapshot | null;
+  createdAt: string;
+  updatedAt: string;
+  stageChangedAt: string;
+  activity: ActivityEntry[];
+}
+
+// ---------- Market data (Yahoo Finance) ----------
+
+export interface QuoteLite {
+  symbol: string;
+  name: string;
+  price: number | null;
+  change: number | null;
+  changePercent: number | null;
+  currency: string | null;
+  marketCap: number | null;
+  volume: number | null;
+  /** Average daily share volume (3-month, falling back to 10-day). */
+  avgVolume: number | null;
+  quoteType: string | null;
+  exchange: string | null;
+  marketState: string | null;
+}
+
+export interface ChartPoint {
+  t: number; // epoch ms
+  close: number;
+  volume: number | null;
+}
+
+export interface ChartData {
+  symbol: string;
+  currency: string | null;
+  previousClose: number | null;
+  points: ChartPoint[];
+}
+
+export interface SearchHit {
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  type: string | null;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  publisher: string;
+  link: string;
+  publishedAt: string | null;
+  thumbnail: string | null;
+  relatedTickers: string[];
+}
+
+export interface AssetSummary {
+  symbol: string;
+  name: string;
+  quoteType: string | null;
+  exchange: string | null;
+  currency: string | null;
+  price: number | null;
+  change: number | null;
+  changePercent: number | null;
+  marketCap: number | null;
+  volume: number | null;
+  avgVolume: number | null;
+  address?: string[];
+  fiftyTwoWeekLow: number | null;
+  fiftyTwoWeekHigh: number | null;
+  trailingPE: number | null;
+  beta: number | null;
+  sharesOutstanding: number | null;
+  floatShares: number | null;
+  shortPercentOfFloat: number | null;
+  insiderPercent: number | null;
+  institutionPercent: number | null;
+  totalCash: number | null;
+  totalDebt: number | null;
+  operatingCashflow: number | null;
+  freeCashflow: number | null;
+  sector: string | null;
+  industry: string | null;
+  website: string | null;
+  employees: number | null;
+  description: string | null;
+  phone: string | null;
+  /** Executives listed in Yahoo Finance's company profile (may be out of date). */
+  officers: { name: string; title: string | null }[];
+}
+
+// ---------- SEC EDGAR ----------
+
+export interface TickerMatch {
+  ticker: string;
+  name: string;
+  cik: string;
+}
+
+export interface FilingRef {
+  accession: string;
+  form: string;
+  filingDate: string;
+  reportDate: string | null;
+  primaryDocument: string;
+  description: string | null;
+  url: string;
+}
+
+export interface FactValue {
+  value: number;
+  asOf: string; // period end date
+  form: string | null;
+  filed: string | null;
+}
+
+export interface EdgarMetrics {
+  publicFloat: FactValue | null; // from the 10-K cover page (dei)
+  sharesOutstanding: FactValue | null;
+  cash: FactValue | null;
+  monthlyOperatingBurn: number | null; // positive = burning cash
+  burnPeriod: { start: string; end: string } | null;
+  runwayMonths: number | null;
+  revenue: FactValue | null;
+  netIncome: FactValue | null;
+  stockholdersEquity: FactValue | null;
+}
+
+export interface EdgarSignals {
+  lastShelf: FilingRef | null; // S-3 family
+  lastProspectusSupplement: FilingRef | null; // 424B family
+  prospectusSupplements12m: number;
+  lastAnnual: FilingRef | null;
+  lastQuarterly: FilingRef | null;
+}
+
+export interface EdgarCompany {
+  cik: string;
+  name: string;
+  tickers: string[];
+  exchanges: string[];
+  sic: string | null;
+  sicDescription: string | null;
+  filerCategory: string | null;
+  stateOfIncorporation: string | null;
+  fiscalYearEnd: string | null;
+  edgarUrl: string;
+  filings: FilingRef[];
+  metrics: EdgarMetrics | null;
+  signals: EdgarSignals;
+}
+
+export interface FullTextHit {
+  id: string;
+  accession: string;
+  form: string;
+  fileDate: string;
+  companyName: string;
+  ticker: string | null;
+  cik: string | null;
+  description: string | null;
+  url: string | null;
+}
+
+export interface FullTextResults {
+  total: number;
+  hits: FullTextHit[];
+}
+
+// ---------- AI analysis ----------
+
+export interface FilingAnalysis {
+  id: string;
+  cik: string;
+  ticker: string;
+  companyName: string;
+  accession: string;
+  form: string;
+  filingDate: string;
+  url: string;
+  model: string;
+  createdAt: string;
+  result: AnalysisResult;
+  usage: { inputTokens: number; outputTokens: number };
+}
+
+// ---------- EDGAR filing monitor ----------
+
+export interface FilingEvent {
+  id: string;
+  accession: string;
+  cik: string;
+  ticker: string | null;
+  companyName: string;
+  form: string;
+  filingDate: string;
+  filedAt: string | null;
+  url: string;
+  description: string | null;
+  /** 'prospect' = a pipeline company; 'discovery' = market-wide new-filing feed. */
+  source: "prospect" | "discovery";
+  prospectId: string | null;
+  detectedAt: string;
+  seen: boolean;
+}
+
+export interface FilingPollResult {
+  ranAt: string;
+  prospectsChecked: number;
+  newProspectEvents: number;
+  newDiscoveryEvents: number;
+  errors: string[];
+  /** Filings included in an alert email this run (0 when email isn't configured or nothing was new). */
+  emailed: number;
+  /** Filings recovered by the hourly catch-up search of the last 30 days (missed while the app was closed). */
+  backfilled: number;
+}
+
+// ---------- ATM reports ----------
+
+export interface HistoryRow {
+  fiscalYearEnd: string; // YYYY-MM-DD
+  revenue: number | null;
+  netIncome: number | null;
+  operatingCashFlow: number | null;
+  equityProceeds: number | null;
+  debtProceeds: number | null;
+  cash: number | null;
+  accumulatedDeficit: number | null;
+}
+
+export interface ReportData {
+  asOf: string;
+  company: {
+    name: string;
+    ticker: string;
+    cik: string;
+    exchange: string | null;
+    industry: string | null;
+    stateOfIncorporation: string | null;
+    fiscalYearEnd: string | null;
+    edgarUrl: string;
+  };
+  market: {
+    price: number | null;
+    marketCap: number | null;
+    sharesOutstanding: number | null;
+    publicFloat: number | null;
+    publicFloatAsOf: string | null;
+    avgDailyVolume: number | null;
+    avgDailyDollarVolume: number | null;
+    dailyTurnoverPct: number | null;
+    /** One-third of public float when float < $75M (Form S-3 General Instruction I.B.6); null otherwise. */
+    babyShelfCeilingUsd: number | null;
+    fiftyTwoWeekLow?: number | null;
+    fiftyTwoWeekHigh?: number | null;
+    shortPercentOfFloat?: number | null;
+  };
+  /** Best guess at the letter's addressee (Yahoo's officer list); the banker can override it in the report's options. */
+  recipient?: { name: string | null; title: string | null; addressLines: string[] };
+  liquidity: {
+    cash: number | null;
+    cashAsOf: string | null;
+    quarterlyBurn: number | null;
+    runwayMonths: number | null;
+    cashFlowPositive: boolean;
+  };
+  history: HistoryRow[]; // newest first
+  offeringFilings: { form: string; date: string; url: string }[];
+  sources: { form: string; date: string; url: string; truncated: boolean }[];
+  narrative: ReportNarrative | LetterNarrative;
+  /** Absent on reports saved before options existed; the view falls back to defaults. */
+  options?: ReportOptions;
+}
+
+export interface ReportSummary {
+  id: string;
+  ticker: string;
+  cik: string;
+  companyName: string;
+  createdAt: string;
+  model: string;
+  usage: { inputTokens: number; outputTokens: number };
+}
+
+export interface Report extends ReportSummary {
+  data: ReportData;
+}
+
+// ---------- Contacts ----------
+
+export interface Contact {
+  id: string;
+  ticker: string;
+  name: string;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  linkedinUrl: string | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
